@@ -1,0 +1,10 @@
+{
+	"id": "d-sphere",
+	"name": "D-Sphere",
+	"version": "0.1.0",
+	"minAppVersion": "1.0.0",
+	"description": "3D sphere visualization for navigating your vault spatially. Rotate, zoom, and click nodes to open files.",
+	"author": "Sum1",
+	"authorUrl": "https://github.com/sum1namedjon",
+	"isDesktopOnly": true
+}

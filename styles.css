@@ -1,0 +1,68 @@
+/* D-Sphere Plugin Styles */
+
+.d-sphere-container {
+	width: 100%;
+	height: 100%;
+	position: relative;
+	background: var(--background-primary);
+	overflow: hidden;
+}
+
+.d-sphere-container canvas {
+	display: block;
+}
+
+.d-sphere-info {
+	position: absolute;
+	top: 10px;
+	left: 10px;
+	background: var(--background-secondary);
+	padding: 10px 15px;
+	border-radius: 8px;
+	border: 1px solid var(--background-modifier-border);
+	z-index: 10;
+	pointer-events: none;
+}
+
+.d-sphere-info h3 {
+	margin: 0 0 5px 0;
+	font-size: 14px;
+	color: var(--text-normal);
+}
+
+.d-sphere-info p {
+	margin: 0;
+	font-size: 11px;
+	color: var(--text-muted);
+}
+
+.d-sphere-tooltip {
+	position: fixed;
+	background: var(--background-secondary);
+	padding: 6px 12px;
+	border-radius: 6px;
+	border: 1px solid var(--interactive-accent);
+	font-size: 12px;
+	color: var(--text-normal);
+	pointer-events: none;
+	display: none;
+	z-index: 1000;
+	max-width: 300px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Dark theme optimizations */
+.theme-dark .d-sphere-container {
+	background: #0a0a0f;
+}
+
+/* Light theme optimizations */
+.theme-light .d-sphere-info {
+	background: rgba(255, 255, 255, 0.9);
+}
+
+.theme-light .d-sphere-tooltip {
+	background: rgba(255, 255, 255, 0.95);
+}
