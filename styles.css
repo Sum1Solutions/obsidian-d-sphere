@@ -66,3 +66,26 @@
 .theme-light .d-sphere-tooltip {
 	background: rgba(255, 255, 255, 0.95);
 }
+
+/* D-Level legend in settings */
+.d-sphere-legend {
+	margin-top: 20px;
+	padding: 15px;
+	background: var(--background-secondary);
+	border-radius: 8px;
+	border: 1px solid var(--background-modifier-border);
+}
+
+.d-sphere-legend h4 {
+	margin: 0 0 12px 0;
+	font-size: 13px;
+	color: var(--text-muted);
+}
+
+.d-sphere-legend-item {
+	display: flex;
+	align-items: center;
+	padding: 4px 0;
+	font-size: 12px;
+	color: var(--text-normal);
+}

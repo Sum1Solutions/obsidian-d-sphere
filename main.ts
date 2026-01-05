@@ -7,15 +7,57 @@ interface DSphereSettings {
 	nodeSize: number;
 	autoRotate: boolean;
 	showOrphans: boolean;
-	colorByFolder: boolean;
+	colorMode: 'folder' | 'd-level' | 'connections';
 }
 
 const DEFAULT_SETTINGS: DSphereSettings = {
 	nodeSize: 0.08,
 	autoRotate: true,
 	showOrphans: true,
-	colorByFolder: true
+	colorMode: 'd-level'  // Default to D-level coloring for D-Theory work
 };
+
+// D-level mapping based on folder structure (matches dstack_visualizer.py)
+const D_LEVEL_MAP: Record<string, number> = {
+	'framework': 1,      // Ground level - core axioms
+	'depth': 3,          // 3D - physics, clinical, speculation
+	'drafts': 4,         // 4D - rotation around topics
+	'rotation': 4,       // 4D - explicit rotation dimension
+	'research': 3,       // 3D - investigation
+	'output': 5,         // 5D - sessions, archive
+	'infra': 2,          // 2D - infrastructure
+	'tools': 2,          // 2D - utilities
+	'apps': 3,           // 3D - applications
+	'contracts': 3,      // 3D - HAX contracts
+	'about': 1,          // 1D - meta info
+	'versions': 4,       // 4D - temporal d-stack
+	'NOW': 4,            // 4D - current brane
+	'inbox': 0,          // 0D - undifferentiated input
+	'review': 1,         // 1D - first distinction
+};
+
+// D-level colors: purple gradient from 0D (dark) to 6D (bright)
+const D_LEVEL_COLORS: Record<number, number> = {
+	0: 0x1a0a2e,  // 0D - deep purple (source)
+	1: 0x2d1b4e,  // 1D - dark purple
+	2: 0x4a2c7a,  // 2D - purple
+	3: 0x6b3fa0,  // 3D - medium purple
+	4: 0x9b4dca,  // 4D - bright purple (consciousness)
+	5: 0xc77dff,  // 5D - light purple (collective)
+	6: 0xf0e6ff,  // 6D - near white (return to source)
+};
+
+function getDLevel(folderPath: string): number {
+	// Get D-level from folder path
+	const parts = folderPath.split('/');
+	for (const part of parts) {
+		if (D_LEVEL_MAP[part] !== undefined) {
+			return D_LEVEL_MAP[part];
+		}
+	}
+	// Default to 2D for unknown
+	return 2;
+}
 
 interface VaultNode {
 	file: TFile;
@@ -24,6 +66,7 @@ interface VaultNode {
 	folder: string;
 	links: string[];
 	backlinks: string[];
+	dLevel: number;  // D-theory level (0-6)
 }
 
 export default class DSpherePlugin extends Plugin {
@@ -196,7 +239,8 @@ class DSphereView extends ItemView {
 				path: file.path,
 				folder,
 				links,
-				backlinks: []
+				backlinks: [],
+				dLevel: getDLevel(folder)
 			});
 		}
 
@@ -234,9 +278,24 @@ class DSphereView extends ItemView {
 			const size = this.plugin.settings.nodeSize * (1 + connections * 0.1);
 
 			const geo = new THREE.SphereGeometry(size, 16, 16);
-			const color = this.plugin.settings.colorByFolder
-				? folderColors[node.folder] || 0x58a6ff
-				: 0x58a6ff;
+
+			// Color based on mode
+			let color: number;
+			switch (this.plugin.settings.colorMode) {
+				case 'd-level':
+					color = D_LEVEL_COLORS[node.dLevel] || D_LEVEL_COLORS[2];
+					break;
+				case 'connections':
+					// Color by connection count: blue (few) to red (many)
+					const maxConn = Math.max(...nodes.map(n => n.links.length + n.backlinks.length));
+					const ratio = connections / (maxConn || 1);
+					color = new THREE.Color().setHSL(0.6 - ratio * 0.6, 0.8, 0.5).getHex();
+					break;
+				case 'folder':
+				default:
+					color = folderColors[node.folder] || 0x58a6ff;
+			}
+
 			const mat = new THREE.MeshBasicMaterial({ color });
 			const mesh = new THREE.Mesh(geo, mat);
 			mesh.position.set(x, y, z);
@@ -315,7 +374,9 @@ class DSphereView extends ItemView {
 		if (tooltip && intersects.length > 0) {
 			const node = this.nodeMap.get(intersects[0].object as THREE.Mesh);
 			if (node) {
-				tooltip.textContent = node.name;
+				// Show name + D-level + connection count
+				const connCount = node.links.length + node.backlinks.length;
+				tooltip.innerHTML = `<strong>${node.name}</strong><br/>D${node.dLevel} • ${connCount} links`;
 				tooltip.style.display = 'block';
 				tooltip.style.left = e.clientX + 15 + 'px';
 				tooltip.style.top = e.clientY + 15 + 'px';
@@ -415,13 +476,34 @@ class DSphereSettingTab extends PluginSettingTab {
 				}));
 
 		new Setting(containerEl)
-			.setName('Color by folder')
-			.setDesc('Color nodes based on their folder')
-			.addToggle(toggle => toggle
-				.setValue(this.plugin.settings.colorByFolder)
-				.onChange(async (value) => {
-					this.plugin.settings.colorByFolder = value;
+			.setName('Color mode')
+			.setDesc('How to color nodes in the sphere')
+			.addDropdown(dropdown => dropdown
+				.addOption('d-level', 'D-Level (0D-6D purple gradient)')
+				.addOption('folder', 'Folder (rainbow by directory)')
+				.addOption('connections', 'Connections (blue=few, red=many)')
+				.setValue(this.plugin.settings.colorMode)
+				.onChange(async (value: 'folder' | 'd-level' | 'connections') => {
+					this.plugin.settings.colorMode = value;
 					await this.plugin.saveSettings();
 				}));
+
+		// D-Level legend
+		const legendEl = containerEl.createDiv({ cls: 'd-sphere-legend' });
+		legendEl.createEl('h4', { text: 'D-Level Legend' });
+		const levels = [
+			{ level: 0, desc: 'Source (inbox)' },
+			{ level: 1, desc: 'Ground (framework, about)' },
+			{ level: 2, desc: 'Infrastructure (tools, infra)' },
+			{ level: 3, desc: 'Depth (research, apps)' },
+			{ level: 4, desc: 'Rotation (drafts, NOW)' },
+			{ level: 5, desc: 'Sessions (output)' },
+			{ level: 6, desc: 'Return (synthesis)' },
+		];
+		for (const { level, desc } of levels) {
+			const color = D_LEVEL_COLORS[level].toString(16).padStart(6, '0');
+			const item = legendEl.createDiv({ cls: 'd-sphere-legend-item' });
+			item.innerHTML = `<span style="display:inline-block;width:12px;height:12px;background:#${color};border-radius:50%;margin-right:8px;"></span>D${level}: ${desc}`;
+		}
 	}
 }
