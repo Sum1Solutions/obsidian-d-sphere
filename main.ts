@@ -8,13 +8,15 @@ interface DSphereSettings {
 	autoRotate: boolean;
 	showOrphans: boolean;
 	colorMode: 'folder' | 'd-level' | 'connections';
+	viewMode: 'inside' | 'outside';  // inside = being, outside = observing
 }
 
 const DEFAULT_SETTINGS: DSphereSettings = {
 	nodeSize: 0.08,
 	autoRotate: true,
 	showOrphans: true,
-	colorMode: 'd-level'  // Default to D-level coloring for D-Theory work
+	colorMode: 'd-level',  // Default to D-level coloring for D-Theory work
+	viewMode: 'inside'     // Default to being, not trying to observe from outside
 };
 
 // D-level mapping based on folder structure (matches dstack_visualizer.py)
@@ -164,9 +166,14 @@ class DSphereView extends ItemView {
 		this.container.addClass('d-sphere-container');
 
 		// Create info overlay
+		const isInside = this.plugin.settings.viewMode === 'inside';
 		const info = this.container.createDiv({ cls: 'd-sphere-info' });
-		info.createEl('h3', { text: 'D-Sphere' });
-		info.createEl('p', { text: 'Drag to rotate • Scroll to zoom • Click to open' });
+		info.createEl('h3', { text: isInside ? 'D-Sphere (inside)' : 'D-Sphere (outside)' });
+		info.createEl('p', {
+			text: isInside
+				? 'Drag to look around • Scroll to widen/narrow attention • Click to open'
+				: 'Drag to rotate • Scroll to zoom • Click to open'
+		});
 
 		// Create tooltip
 		const tooltip = this.container.createDiv({ cls: 'd-sphere-tooltip' });
@@ -197,9 +204,22 @@ class DSphereView extends ItemView {
 		// Scene
 		this.scene = new THREE.Scene();
 
-		// Camera
-		this.camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000);
-		this.camera.position.z = 5;
+		// Camera - position depends on view mode
+		const isInside = this.plugin.settings.viewMode === 'inside';
+		this.camera = new THREE.PerspectiveCamera(
+			isInside ? 90 : 60,  // Wider FOV when inside to see more D's
+			width / height,
+			0.1,
+			1000
+		);
+
+		if (isInside) {
+			// Inside: observer at center, being within the d-stack
+			this.camera.position.set(0, 0, 0);
+		} else {
+			// Outside: observer looking at d-stack as object
+			this.camera.position.z = 5;
+		}
 
 		// Renderer
 		this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
@@ -207,13 +227,14 @@ class DSphereView extends ItemView {
 		this.renderer.setPixelRatio(window.devicePixelRatio);
 		this.container.appendChild(this.renderer.domElement);
 
-		// Wireframe sphere
+		// Wireframe sphere - only visible from outside
 		const sphereGeo = new THREE.SphereGeometry(2, 32, 32);
 		const sphereMat = new THREE.MeshBasicMaterial({
 			color: 0x222233,
 			wireframe: true,
 			transparent: true,
-			opacity: 0.3
+			opacity: isInside ? 0.1 : 0.3,  // Subtle from inside
+			side: isInside ? THREE.BackSide : THREE.FrontSide  // Render inside surface when inside
 		});
 		this.sphere = new THREE.Mesh(sphereGeo, sphereMat);
 		this.scene.add(this.sphere);
@@ -335,8 +356,11 @@ class DSphereView extends ItemView {
 		this.animationId = requestAnimationFrame(() => this.animate());
 
 		if (this.plugin.settings.autoRotate && !this.isDragging) {
-			this.nodeGroup.rotation.y += 0.001;
-			this.sphere.rotation.y += 0.001;
+			// Inside: world rotates around you (D's arising)
+			// Outside: you watch the object rotate
+			const direction = this.plugin.settings.viewMode === 'inside' ? -1 : 1;
+			this.nodeGroup.rotation.y += 0.001 * direction;
+			this.sphere.rotation.y += 0.001 * direction;
 		}
 
 		this.renderer.render(this.scene, this.camera);
@@ -358,10 +382,15 @@ class DSphereView extends ItemView {
 			const deltaY = e.clientY - this.previousMouse.y;
 			this.totalDragDistance += Math.abs(deltaX) + Math.abs(deltaY);
 
-			this.nodeGroup.rotation.x += deltaY * 0.005;
-			this.nodeGroup.rotation.y += deltaX * 0.005;
-			this.sphere.rotation.x += deltaY * 0.005;
-			this.sphere.rotation.y += deltaX * 0.005;
+			const isInside = this.plugin.settings.viewMode === 'inside';
+			// Inside: invert rotation so dragging feels like looking around
+			// Outside: rotate the sphere as object
+			const direction = isInside ? -1 : 1;
+
+			this.nodeGroup.rotation.x += deltaY * 0.005 * direction;
+			this.nodeGroup.rotation.y += deltaX * 0.005 * direction;
+			this.sphere.rotation.x += deltaY * 0.005 * direction;
+			this.sphere.rotation.y += deltaX * 0.005 * direction;
 
 			this.previousMouse = { x: e.clientX, y: e.clientY };
 		}
@@ -409,8 +438,18 @@ class DSphereView extends ItemView {
 
 	onWheel(e: WheelEvent) {
 		e.preventDefault();
-		this.camera.position.z += e.deltaY * 0.005;
-		this.camera.position.z = Math.max(2.5, Math.min(10, this.camera.position.z));
+		const isInside = this.plugin.settings.viewMode === 'inside';
+
+		if (isInside) {
+			// Inside: adjust FOV (how much you notice at once)
+			this.camera.fov += e.deltaY * 0.05;
+			this.camera.fov = Math.max(30, Math.min(120, this.camera.fov));
+			this.camera.updateProjectionMatrix();
+		} else {
+			// Outside: move camera closer/further (zoom)
+			this.camera.position.z += e.deltaY * 0.005;
+			this.camera.position.z = Math.max(2.5, Math.min(10, this.camera.position.z));
+		}
 	}
 
 	onResize() {
@@ -442,6 +481,18 @@ class DSphereSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		containerEl.createEl('h2', { text: 'D-Sphere Settings' });
+
+		new Setting(containerEl)
+			.setName('View mode')
+			.setDesc('Inside = being within the d-stack. Outside = observing it as object.')
+			.addDropdown(dropdown => dropdown
+				.addOption('inside', 'Inside (being)')
+				.addOption('outside', 'Outside (observing)')
+				.setValue(this.plugin.settings.viewMode)
+				.onChange(async (value: 'inside' | 'outside') => {
+					this.plugin.settings.viewMode = value;
+					await this.plugin.saveSettings();
+				}));
 
 		new Setting(containerEl)
 			.setName('Node size')
