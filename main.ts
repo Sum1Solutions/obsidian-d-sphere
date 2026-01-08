@@ -9,6 +9,7 @@ interface DSphereSettings {
 	showOrphans: boolean;
 	colorMode: 'folder' | 'd-level' | 'connections';
 	viewMode: 'inside' | 'outside';  // inside = being, outside = observing
+	showTrilaterals: boolean;  // show triangular faces where meaning lives
 }
 
 const DEFAULT_SETTINGS: DSphereSettings = {
@@ -16,7 +17,8 @@ const DEFAULT_SETTINGS: DSphereSettings = {
 	autoRotate: true,
 	showOrphans: true,
 	colorMode: 'd-level',  // Default to D-level coloring for D-Theory work
-	viewMode: 'inside'     // Default to being, not trying to observe from outside
+	viewMode: 'inside',    // Default to being, not trying to observe from outside
+	showTrilaterals: false // Off by default — can be overwhelming
 };
 
 // D-level mapping based on folder structure (matches dstack_visualizer.py)
@@ -350,6 +352,74 @@ class DSphereView extends ItemView {
 				this.nodeGroup.add(line);
 			}
 		}
+
+		// Create trilateral faces (triangles where all 3 nodes are mutually connected)
+		// Meaning lives in the face, not the nodes or edges
+		if (!this.plugin.settings.showTrilaterals) {
+			return; // Skip face rendering if disabled
+		}
+
+		const trilaterals: Set<string> = new Set(); // Track unique triangles
+
+		for (const a of nodes) {
+			const aMesh = this.nodeObjects.find(m => this.nodeMap.get(m)?.path === a.path);
+			if (!aMesh) continue;
+
+			for (const linkB of a.links) {
+				const b = nodes.find(n => n.name === linkB || n.path === linkB || n.path === linkB + '.md');
+				if (!b) continue;
+				const bMesh = this.nodeObjects.find(m => this.nodeMap.get(m)?.path === b.path);
+				if (!bMesh) continue;
+
+				for (const linkC of b.links) {
+					const c = nodes.find(n => n.name === linkC || n.path === linkC || n.path === linkC + '.md');
+					if (!c || c.path === a.path) continue;
+					const cMesh = this.nodeObjects.find(m => this.nodeMap.get(m)?.path === c.path);
+					if (!cMesh) continue;
+
+					// Check if C links back to A (closes the triangle)
+					const cLinksToA = c.links.some(l =>
+						a.name === l || a.path === l || a.path === l + '.md'
+					) || a.links.some(l =>
+						c.name === l || c.path === l || c.path === l + '.md'
+					);
+
+					if (cLinksToA) {
+						// Create unique key for this triangle (sorted paths)
+						const triKey = [a.path, b.path, c.path].sort().join('|');
+						if (trilaterals.has(triKey)) continue;
+						trilaterals.add(triKey);
+
+						// Create triangle face
+						const positions = new Float32Array([
+							aMesh.position.x, aMesh.position.y, aMesh.position.z,
+							bMesh.position.x, bMesh.position.y, bMesh.position.z,
+							cMesh.position.x, cMesh.position.y, cMesh.position.z,
+						]);
+
+						const geometry = new THREE.BufferGeometry();
+						geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+						// Color by average D-level of the three nodes
+						const avgDLevel = Math.round((a.dLevel + b.dLevel + c.dLevel) / 3);
+						const faceColor = D_LEVEL_COLORS[avgDLevel] || D_LEVEL_COLORS[2];
+
+						const material = new THREE.MeshBasicMaterial({
+							color: faceColor,
+							transparent: true,
+							opacity: 0.15,
+							side: THREE.DoubleSide,
+							depthWrite: false  // Prevents z-fighting
+						});
+
+						const face = new THREE.Mesh(geometry, material);
+						this.nodeGroup.add(face);
+					}
+				}
+			}
+		}
+
+		console.log(`D-Sphere: Rendered ${trilaterals.size} trilateral faces`);
 	}
 
 	animate() {
@@ -491,6 +561,16 @@ class DSphereSettingTab extends PluginSettingTab {
 				.setValue(this.plugin.settings.viewMode)
 				.onChange(async (value: 'inside' | 'outside') => {
 					this.plugin.settings.viewMode = value;
+					await this.plugin.saveSettings();
+				}));
+
+		new Setting(containerEl)
+			.setName('Show trilateral faces')
+			.setDesc('Render triangular faces where 3 nodes are mutually connected. Meaning lives in the face.')
+			.addToggle(toggle => toggle
+				.setValue(this.plugin.settings.showTrilaterals)
+				.onChange(async (value) => {
+					this.plugin.settings.showTrilaterals = value;
 					await this.plugin.saveSettings();
 				}));
 
